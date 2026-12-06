@@ -202,11 +202,11 @@ Deno.serve(async (req: Request) => {
   async function productsCatalog(): Promise<Record<string, any>[]> {
     const { data, error } = await admin
       .from("billing_products")
-      .select("product_code,name,stripe_product_id,app_url,active")
+      .select("product_code,name,stripe_product_id,app_url,active,metadata")
       .eq("active", true)
       .order("name");
     if (error) throw error;
-    return data ?? [];
+    return (data ?? []).filter((product) => product.stripe_product_id && product.metadata?.billing_enabled !== false);
   }
 
   try {

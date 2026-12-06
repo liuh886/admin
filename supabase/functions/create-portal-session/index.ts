@@ -93,12 +93,16 @@ Deno.serve(async (req: Request) => {
     if (productCode) {
       const { data: product, error: productError } = await admin
         .from("billing_products")
-        .select("app_url")
+        .select("app_url,stripe_product_id,metadata")
         .eq("product_code", productCode)
         .eq("active", true)
         .maybeSingle();
       if (productError) throw productError;
-      if (product?.app_url) returnUrl = product.app_url;
+      if (!product) return json(req, { error: "Unknown or inactive product" }, 404);
+      if (!product.stripe_product_id || product.metadata?.billing_enabled === false) {
+        return json(req, { error: "Billing is not enabled for this product" }, 409);
+      }
+      if (product.app_url) returnUrl = product.app_url;
     }
 
     const { data: customerRow, error: customerError } = await admin
