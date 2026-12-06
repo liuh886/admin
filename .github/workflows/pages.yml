@@ -36,7 +36,7 @@ jobs:
           fi
           git diff --name-only "$BASE_SHA" "$GITHUB_SHA" > changed-files.txt
           cat changed-files.txt
-          if grep -Eq '^(index\.html|admin\.(js|css)|operations\.(js|css)|feedback-admin\.(js|css)|(invite|promotion)\.(js|css)|shared/.*\.(js|css)|tests/(e2e|fixtures)/|playwright\.config\.js|\.github/workflows/pages\.yml)' changed-files.txt; then
+          if grep -Eq '^(index\.html|admin\.(js|css)|oceanhub-admin\.js|operations\.(js|css)|feedback-admin\.(js|css)|(invite|promotion)\.(js|css)|shared/.*\.(js|css)|tests/(e2e|fixtures)/|tests/serve\.js|package(-lock)?\.json|playwright\.config\.js|\.github/workflows/pages\.yml)' changed-files.txt; then
             echo "browser=true" >> "$GITHUB_OUTPUT"
           else
             echo "browser=false" >> "$GITHUB_OUTPUT"
@@ -47,7 +47,7 @@ jobs:
           node-version: 22
 
       - name: Install test dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Run contract tests
         run: npm run test:contract
@@ -63,10 +63,20 @@ jobs:
       - uses: actions/configure-pages@v6
         if: github.event_name != 'pull_request'
 
+      - name: Stage public admin assets
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p _site
+          cp .nojekyll index.html *.js *.css _site/
+          cp -R shared _site/shared
+          node -e "require('fs').writeFileSync('_site/build-info.json', JSON.stringify({application:'Hao Apps Admin',revision:process.env.GITHUB_SHA}))"
+
       - uses: actions/upload-pages-artifact@v4
         if: github.event_name != 'pull_request'
         with:
-          path: .
+          path: _site
 
   deploy:
     if: github.event_name != 'pull_request'

@@ -18,7 +18,7 @@ const cases = [
 function handler(name, { role = 'owner', active = true, validToken = true, listed = true } = {}) {
   let serve;
   const source = fs.readFileSync(`supabase/functions/${name}/index.ts`, 'utf8')
-    .replace(/^import .*;\n/gm, '');
+    .replace(/^import .*;\r?\n/gm, '');
   const context = {
     Request, Response, URL, URLSearchParams, crypto, console, sdkCorsHeaders: {},
     Deno: {

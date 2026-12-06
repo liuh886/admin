@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 const corsHeaders = {
-  'Access-Control-Allow-Origin': 'http://127.0.0.1:4173',
+  'Access-Control-Allow-Origin': `http://127.0.0.1:${process.env.ADMIN_TEST_PORT || 4173}`,
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS'
 };

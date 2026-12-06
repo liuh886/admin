@@ -1,0 +1,47 @@
+# Preserve the existing hosted authentication mode for shared functions.
+project_id = "hao-apps-admin"
+
+[functions.create-checkout-session]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/create-checkout-session/index.ts"
+
+[functions.create-portal-session]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/create-portal-session/index.ts"
+
+[functions.feedback-admin]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/feedback-admin/index.ts"
+
+[functions.membership-admin]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/membership-admin/index.ts"
+
+[functions.membership-invite]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/membership-invite/index.ts"
+
+[functions.operations-overview]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/operations-overview/index.ts"
+
+[functions.product-referral]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/product-referral/index.ts"
+
+[functions.promotion-code]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/promotion-code/index.ts"
+
+[functions.stripe-webhook]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/stripe-webhook/index.ts"

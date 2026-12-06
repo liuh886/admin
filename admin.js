@@ -1,4 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.111.0/+esm';
+import { createOceanHubMembershipPanel } from './oceanhub-admin.js';
 
 const config = Object.freeze({
   supabaseUrl: 'https://blgwlycfcwvsupmqyqwn.supabase.co',
@@ -10,6 +11,11 @@ const config = Object.freeze({
 const client = createClient(config.supabaseUrl, config.publishableKey, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' }
 });
+const oceanHubMembers = createOceanHubMembershipPanel({
+  client,
+  publishableKey: config.publishableKey,
+  endpoint: `${config.supabaseUrl}/functions/v1/oceanhub-data`
+});
 
 const state = {
   bootstrap: null,
@@ -18,6 +24,7 @@ const state = {
   pendingSubscription: null,
   busy: false
 };
+let authGeneration = 0;
 
 const $ = (selector) => document.querySelector(selector);
 const els = {
@@ -72,6 +79,7 @@ function setBusy(value, message = '') {
   document.querySelectorAll('button, input, select').forEach((element) => {
     element.disabled = state.busy;
   });
+  oceanHubMembers.updateControls();
   if (message) setStatus(els.consoleStatus, message);
 }
 
@@ -93,19 +101,28 @@ async function callAdmin(action, payload = {}) {
 }
 
 async function secureBootstrap() {
+  showGate('正在验证管理员权限…');
+  const generation = authGeneration;
   try {
-    showGate('正在验证管理员权限…');
     const bootstrapData = await callAdmin('bootstrap');
+    if (generation !== authGeneration) return;
     state.bootstrap = bootstrapData;
     renderBootstrap();
     showConsole();
     setStatus(els.consoleStatus, '运营台已连接 Live Mode。', 'success');
   } catch (error) {
+    if (generation !== authGeneration) return;
     showGate(error.message || '管理员身份验证失败。', 'error');
   }
 }
 
 function showGate(message = '', kind = '') {
+  authGeneration++;
+  state.bootstrap = null;
+  state.member = null;
+  state.pendingPayment = null;
+  state.pendingSubscription = null;
+  oceanHubMembers.reset();
   els.authGate.hidden = false;
   els.console.hidden = true;
   setStatus(els.authStatus, message, kind);
@@ -143,9 +160,11 @@ function renderBootstrap() {
   els.statGrants.textContent = data.counts.active_grants;
   els.statActions.textContent = data.counts.admin_actions;
   renderUserSummaries(data.users || []);
+  void oceanHubMembers.load(data.actor.role);
+  const membershipProducts = new Set((data.mappings || []).map(mapping => mapping.product_code));
   els.giftProduct.innerHTML = [
     '<option value="all">全部产品 · Hao Apps</option>',
-    ...(data.products || []).map((product) => `<option value="${escapeHtml(product.product_code)}">${escapeHtml(product.name)}</option>`)
+    ...(data.products || []).filter(product => membershipProducts.has(product.product_code)).map((product) => `<option value="${escapeHtml(product.product_code)}">${escapeHtml(product.name)}</option>`)
   ].join('');
   const recent = data.recent_actions || [];
   els.recentActions.innerHTML = recent.length
@@ -283,16 +302,23 @@ function renderMember() {
   renderSubscriptions(member);
   renderPayments(member);
   renderActivity(member);
+  oceanHubMembers.selectUser(member.user);
 }
 
 async function refreshMember() {
   if (!state.member?.user?.id) return;
-  state.member = await callAdmin('search_user', { user_id: state.member.user.id });
+  const generation = authGeneration;
+  const member = await callAdmin('search_user', { user_id: state.member.user.id });
+  if (generation !== authGeneration) return;
+  state.member = member;
   renderMember();
 }
 
 async function refreshBootstrap() {
-  state.bootstrap = await callAdmin('bootstrap');
+  const generation = authGeneration;
+  const bootstrap = await callAdmin('bootstrap');
+  if (generation !== authGeneration) return;
+  state.bootstrap = bootstrap;
   renderBootstrap();
 }
 
@@ -305,14 +331,17 @@ els.googleLogin.addEventListener('click', async () => {
 });
 
 els.signOut.addEventListener('click', async () => {
-  await client.auth.signOut();
-  state.member = null;
-  state.bootstrap = null;
+  showGate('正在退出管理员账户…');
+  const { error } = await client.auth.signOut();
+  if (error) { showGate(error.message || '退出失败，请重试。', 'error'); return; }
   showGate('已退出管理员账户。', 'success');
 });
 
 async function openMember(criteria) {
-  state.member = await callAdmin('search_user', criteria);
+  const generation = authGeneration;
+  const member = await callAdmin('search_user', criteria);
+  if (generation !== authGeneration) return;
+  state.member = member;
   renderMember();
   setStatus(els.consoleStatus, `已打开 ${state.member.user.email || state.member.user.id}。`, 'success');
 }
@@ -503,10 +532,12 @@ for (const dialog of [els.refundDialog, els.cancelDialog]) {
 }
 
 client.auth.onAuthStateChange((_event, session) => {
-  if (session) window.setTimeout(() => void secureBootstrap(), 0);
-  else {
-    showGate();
-  }
+  // Invalidate requests immediately, before the deferred bootstrap can run.
+  showGate();
+  const generation = authGeneration;
+  if (session) window.setTimeout(() => {
+    if (generation === authGeneration) void secureBootstrap();
+  }, 0);
 });
 
 const { data, error } = await client.auth.getSession();
