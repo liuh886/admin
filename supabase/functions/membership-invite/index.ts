@@ -74,6 +74,10 @@ function productCodes(value: unknown): string[] {
   return codes;
 }
 
+function isBillingProduct(product: Record<string, any>): boolean {
+  return Boolean(product.stripe_product_id) && product.metadata?.billing_enabled !== false;
+}
+
 function idOf(value: unknown): string {
   if (typeof value === "string") return value;
   if (value && typeof value === "object" && "id" in value) {
@@ -260,7 +264,7 @@ Deno.serve(async (req: Request) => {
 
       const [productsResult, mappingsResult, invitesResult] = await Promise.all([
         admin.from("billing_products")
-          .select("product_code,name,app_url,active")
+          .select("product_code,name,app_url,active,stripe_product_id,metadata")
           .eq("active", true)
           .order("name"),
         admin.from("billing_product_entitlements")
@@ -277,7 +281,7 @@ Deno.serve(async (req: Request) => {
       if (invitesResult.error) throw invitesResult.error;
 
       const mappedCodes = new Set((mappingsResult.data ?? []).map((row) => String(row.product_code)));
-      const products = (productsResult.data ?? []).filter((product) => mappedCodes.has(String(product.product_code)));
+      const products = (productsResult.data ?? []).filter((product) => isBillingProduct(product) && mappedCodes.has(String(product.product_code)));
       const inviteRows = invitesResult.data ?? [];
       const redeemedUserIds = [...new Set(
         inviteRows.map((row) => String(row.redeemed_by ?? "")).filter(Boolean),
@@ -312,7 +316,7 @@ Deno.serve(async (req: Request) => {
       const days = durationDays(body.duration_days);
       const [productsResult, mappingsResult] = await Promise.all([
         admin.from("billing_products")
-          .select("product_code,name,app_url,active")
+          .select("product_code,name,app_url,active,stripe_product_id,metadata")
           .in("product_code", selectedCodes)
           .eq("active", true),
         admin.from("billing_product_entitlements")
@@ -323,7 +327,7 @@ Deno.serve(async (req: Request) => {
       if (productsResult.error) throw productsResult.error;
       if (mappingsResult.error) throw mappingsResult.error;
 
-      const productByCode = new Map((productsResult.data ?? []).map((row) => [String(row.product_code), row]));
+      const productByCode = new Map((productsResult.data ?? []).filter(isBillingProduct).map((row) => [String(row.product_code), row]));
       const mappedCodes = new Set((mappingsResult.data ?? []).map((row) => String(row.product_code)));
       const missing = selectedCodes.filter((code) => !productByCode.has(code) || !mappedCodes.has(code));
       if (missing.length) throw new Error(`Unavailable Pro product: ${missing.join(", ")}`);
@@ -381,22 +385,9 @@ Deno.serve(async (req: Request) => {
       const selectedCodes = productCodes(invite.product_codes);
       const days = durationDays(invite.duration_days);
 
-      if (!invite.redeemed_by) {
-        const { data: claimed, error: claimError } = await admin
-          .from("membership_invites")
-          .update({ redeemed_by: actor.id })
-          .eq("id", invite.id)
-          .is("redeemed_by", null)
-          .is("redeemed_at", null)
-          .select("id")
-          .maybeSingle();
-        if (claimError) throw claimError;
-        if (!claimed) throw new Error("Invitation link has already been claimed.");
-      }
-
       const [productsResult, pricesResult, mappingsResult, subscriptionsResult] = await Promise.all([
         admin.from("billing_products")
-          .select("product_code,name,app_url,active")
+          .select("product_code,name,app_url,active,stripe_product_id,metadata")
           .in("product_code", selectedCodes)
           .eq("active", true),
         admin.from("billing_prices")
@@ -419,7 +410,7 @@ Deno.serve(async (req: Request) => {
       if (mappingsResult.error) throw mappingsResult.error;
       if (subscriptionsResult.error) throw subscriptionsResult.error;
 
-      const productByCode = new Map((productsResult.data ?? []).map((row) => [String(row.product_code), row]));
+      const productByCode = new Map((productsResult.data ?? []).filter(isBillingProduct).map((row) => [String(row.product_code), row]));
       const priceByCode = new Map((pricesResult.data ?? []).map((row) => [String(row.product_code), String(row.price_id)]));
       const entitlementsByCode = new Map<string, string[]>();
       for (const row of mappingsResult.data ?? []) {
@@ -432,6 +423,21 @@ Deno.serve(async (req: Request) => {
         if (!productByCode.has(code) || !priceByCode.has(code) || !(entitlementsByCode.get(code)?.length)) {
           throw new Error(`Invitation product ${code} is not fully configured for billing.`);
         }
+      }
+
+      // Validate the current paid-product configuration before claiming an
+      // invitation or contacting Stripe; a disabled product cannot create a trial.
+      if (!invite.redeemed_by) {
+        const { data: claimed, error: claimError } = await admin
+          .from("membership_invites")
+          .update({ redeemed_by: actor.id })
+          .eq("id", invite.id)
+          .is("redeemed_by", null)
+          .is("redeemed_at", null)
+          .select("id")
+          .maybeSingle();
+        if (claimError) throw claimError;
+        if (!claimed) throw new Error("Invitation link has already been claimed.");
       }
 
       const customerId = await ensureCustomer();

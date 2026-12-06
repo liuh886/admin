@@ -15,6 +15,7 @@ type ProductRow = {
   name: string;
   app_url: string;
   active: boolean;
+  stripe_product_id: string | null;
   metadata: Record<string, unknown> | null;
 };
 
@@ -80,6 +81,10 @@ function policyDays(product: ProductRow): number {
   return Math.min(MAX_TRIAL_DAYS, Math.max(0, Math.trunc(raw)));
 }
 
+function isBillingProduct(product: ProductRow): boolean {
+  return Boolean(product.stripe_product_id) && product.metadata?.billing_enabled !== false;
+}
+
 function randomReferralCode(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(6));
   return `R-${Array.from(bytes).map((byte) => byte.toString(16).padStart(2, "0")).join("").toUpperCase()}`;
@@ -118,12 +123,12 @@ Deno.serve(async (req: Request) => {
   const loadProduct = async (code: string): Promise<ProductRow> => {
     const { data, error } = await admin
       .from("billing_products")
-      .select("product_code,name,app_url,active,metadata")
+      .select("product_code,name,app_url,active,metadata,stripe_product_id")
       .eq("product_code", code)
       .eq("active", true)
       .maybeSingle();
     if (error) throw error;
-    if (!data) throw new Error("Referral product is unavailable.");
+    if (!data || !isBillingProduct(data as ProductRow)) throw new Error("Referral product is unavailable.");
     return data as ProductRow;
   };
 
@@ -312,12 +317,12 @@ Deno.serve(async (req: Request) => {
 
       const { data: products, error } = await admin
         .from("billing_products")
-        .select("product_code,name,app_url,active,metadata")
+        .select("product_code,name,app_url,active,metadata,stripe_product_id")
         .eq("active", true)
         .order("name");
       if (error) throw error;
 
-      const rows = await Promise.all((products ?? []).map(async (item) => {
+      const rows = await Promise.all((products ?? []).filter((item) => isBillingProduct(item as ProductRow)).map(async (item) => {
         const [links, joined, rewarded] = await Promise.all([
           admin.from("product_referral_codes").select("referral_code", { count: "exact", head: true }).eq("product_code", item.product_code),
           admin.from("product_referral_attributions").select("id", { count: "exact", head: true }).eq("product_code", item.product_code),
