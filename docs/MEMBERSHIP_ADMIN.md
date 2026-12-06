@@ -94,6 +94,16 @@ Audit records contain identifiers and operational results, not card details, JWT
 
 ## Adding a future product
 
+OceanHub is registered as a nonbilling product (`oceanhub`, `metadata.billing_enabled=false`,
+no Stripe product or price). Its internal ITT and layer permissions are managed in the
+OceanHub member panel through the protected `oceanhub-data` function. Active global
+owner/operator administrators can change `om_memberships`; global viewers can inspect
+the list. These workspace permissions do not follow Pro subscriptions or gifts.
+The Pro gift selector includes only products with an entitlement mapping. The checkout
+function rejects nonbilling products before reading prices or contacting Stripe.
+
+For a new **paid** product:
+
 1. Create the Stripe Product and recurring Price.
 2. Add rows to `billing_products`, `billing_prices` and `billing_product_entitlements` through a migration.
 3. Add the product's exact OAuth return URL to Supabase Auth.

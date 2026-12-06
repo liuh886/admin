@@ -321,6 +321,24 @@
         </section>
       </section>
 
+      <section id="oceanhub-members" class="panel" aria-labelledby="oceanhub-members-title">
+        <div class="panel-heading">
+          <div><p class="eyebrow">OCEANHUB · WORKSPACE ACCESS</p><h2 id="oceanhub-members-title">OceanHub 成员与数据权限</h2></div>
+          <button id="oceanhub-members-refresh" class="button ghost compact" type="button">刷新成员</button>
+        </div>
+        <p class="subtle">公开样例无需登录。真实 ITT 和内部图层按工作权限开放；会员赠送和付费订阅不授予内部资料权限。</p>
+        <form id="oceanhub-member-form" class="stack-form">
+          <label class="full"><span>已注册用户邮箱</span><input id="oceanhub-member-email" type="email" required maxlength="320" placeholder="先在产品中登录一次，或从 User 360 选择用户"></label>
+          <label><span>工作角色</span><select id="oceanhub-member-role"><option value="viewer">Viewer · 只读</option><option value="analyst">Analyst · 提交与编辑</option><option value="admin">Admin · 审核与发布</option></select></label>
+          <label><span>授权状态</span><select id="oceanhub-member-status"><option value="active">Active · 有效</option><option value="suspended">Suspended · 暂停访问</option></select></label>
+          <label class="full"><span>授权 / 调整原因</span><input id="oceanhub-member-reason" type="text" maxlength="500" required placeholder="记录此次授权或暂停访问的原因"></label>
+          <button id="oceanhub-member-save" class="button primary full" type="submit">保存工作权限</button>
+        </form>
+        <p id="oceanhub-members-status" class="status-line" role="status" aria-live="polite"></p>
+        <div id="oceanhub-members-list" class="record-list"></div>
+        <p class="subtle">共享平台 owner / operator 的 OceanHub 管理身份由服务端规则决定；此处调整的是产品成员角色。</p>
+      </section>
+
       <section class="recent-section">
         <div class="section-heading"><div><p class="eyebrow">RECENT OPERATIONS</p><h2>最近操作</h2></div></div>
         <div id="recent-actions" class="recent-grid"></div>
