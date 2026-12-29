@@ -3,6 +3,7 @@ import { corsHeaders as sdkCorsHeaders } from "npm:@supabase/supabase-js@2.111.0
 
 const ALLOWED_ORIGINS = new Set([
   "https://liuh886.github.io",
+  "https://admin.zhihaol.eu.org",
   "http://localhost:3000",
   "http://localhost:4173",
   "http://localhost:8000",

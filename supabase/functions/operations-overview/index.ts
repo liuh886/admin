@@ -3,6 +3,7 @@ import { productHealthOverview, type HealthProduct } from "./product-health.ts";
 
 const ALLOWED_ORIGINS = new Set([
   "https://liuh886.github.io",
+  "https://admin.zhihaol.eu.org",
   "http://localhost:4173",
   "http://localhost:8000",
 ]);
