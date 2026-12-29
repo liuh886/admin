@@ -78,6 +78,15 @@ jobs:
         with:
           path: _site
 
+      - name: Upload Cloudflare static artifact
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: admin-cf-site
+          path: _site
+          if-no-files-found: error
+          retention-days: 7
+
   deploy:
     if: github.event_name != 'pull_request'
     permissions:
@@ -93,3 +102,84 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  deploy-cloudflare:
+    name: Deploy to Cloudflare Workers
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: validate
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CF_SEND_TELEMETRY: "false"
+    steps:
+      - name: Check Cloudflare secrets
+        id: cf_secrets
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$CLOUDFLARE_API_TOKEN" && -n "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping Cloudflare Workers deploy because CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret is not configured."
+          fi
+
+      - name: Checkout Cloudflare config
+        if: steps.cf_secrets.outputs.enabled == 'true'
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: cloudflare.config.ts
+          sparse-checkout-cone-mode: false
+
+      - name: Download validated Cloudflare site
+        if: steps.cf_secrets.outputs.enabled == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: admin-cf-site
+          path: _site
+
+      - name: Set up Node.js
+        if: steps.cf_secrets.outputs.enabled == 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Deploy validated static assets with cf CLI
+        if: steps.cf_secrets.outputs.enabled == 'true'
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npm install --no-save --no-audit --no-fund cf@1.4.0
+          ./node_modules/.bin/cf deploy _site
+
+      - name: Verify Cloudflare deployment
+        if: steps.cf_secrets.outputs.enabled == 'true'
+        shell: bash
+        env:
+          DEPLOYED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          response_file="$(mktemp)"
+          trap 'rm -f "$response_file"' EXIT
+          for attempt in {1..24}; do
+            if curl -fsS -H 'Cache-Control: no-cache' -o "$response_file" "https://admin.zhihaol.eu.org/build-info.json?deployment=${DEPLOYED_SHA}" && jq -e --arg revision "$DEPLOYED_SHA" '.application == "Hao Apps Admin" and .revision == $revision' "$response_file" > /dev/null; then
+              curl -fsS "https://admin.zhihaol.eu.org/" > /dev/null
+              curl -fsS "https://admin.zhihaol.eu.org/shared/account-shell.js" > /dev/null
+              curl -fsS "https://admin.zhihaol.eu.org/shared/account-shell.css" > /dev/null
+              echo "Cloudflare Workers is serving Hao Apps Admin revision ${DEPLOYED_SHA}."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Cloudflare Workers did not serve revision ${DEPLOYED_SHA} within the propagation window."
+          exit 1
